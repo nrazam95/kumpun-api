@@ -1,4 +1,6 @@
 /**
+ * Kumpun API - Wrangler Configuration
+ * 
  * For more details on how to configure Wrangler, refer to:
  * https://developers.cloudflare.com/workers/wrangler/configuration/
  */
@@ -9,33 +11,139 @@
 	"compatibility_date": "2025-12-25",
 	"observability": {
 		"enabled": true
-	}
+	},
 	/**
-	 * Smart Placement
-	 * https://developers.cloudflare.com/workers/configuration/smart-placement/#smart-placement
+	 * Routes configuration
+	 * https://developers.cloudflare.com/workers/configuration/routing/routes/
 	 */
-	// "placement": {  "mode": "smart" }
+	"routes": [
+		{
+			"pattern": "kumpun-api-staging.volkstech.org",
+			"custom_domain": true
+		}
+	],
 	/**
-	 * Bindings
-	 * Bindings allow your Worker to interact with resources on the Cloudflare Developer Platform, including
-	 * databases, object storage, AI inference, real-time communication and more.
-	 * https://developers.cloudflare.com/workers/runtime-apis/bindings/
+	 * Smart Placement - Recommended for D1 database operations
+	 * Automatically places your Worker close to D1 database regions
+	 * https://developers.cloudflare.com/workers/configuration/smart-placement/
 	 */
+	"placement": {
+		"mode": "smart"
+	},
 	/**
-	 * Environment Variables
+	 * Scheduled Triggers (Cron)
+	 * https://developers.cloudflare.com/workers/configuration/cron-triggers/
+	 * 
+	 * - Daily at midnight UTC: Cleanup expired FCM tokens + old notifications
+	 * - Hourly: Process scheduled notifications (optimized from every 5 min for free tier)
+	 * 
+	 * Cost Optimization: Hourly = 24 queries/day vs 288 queries/day (5 min)
+	 */
+	"triggers": {
+		"crons": [
+			"0 0 * * *",
+			"0 * * * *"
+		]
+	},
+	/**
+	 * Environment Variables (non-sensitive)
 	 * https://developers.cloudflare.com/workers/wrangler/configuration/#environment-variables
-	 * Note: Use secrets to store sensitive data.
-	 * https://developers.cloudflare.com/workers/configuration/secrets/
 	 */
-	// "vars": {  "MY_VARIABLE": "production_value" }
+	"vars": {
+		"ENVIRONMENT": "staging"
+		// ============================================
+		// KV CACHING CONFIGURATION (Optional)
+		// ============================================
+		// Caching is enabled by default when KV namespace is bound.
+		// Set to "false" to disable caching even with KV configured.
+		//
+		// "CACHE_ENABLED": "true"
+		// ============================================
+		// KEYCLOAK SSO CONFIGURATION (Optional)
+		// ============================================
+		// Uncomment and configure when you deploy Keycloak server.
+		// When enabled, legacy username/password login is disabled.
+		//
+		// "USE_KEYCLOAK": "true",
+		// "KEYCLOAK_URL": "https://auth.volkstech.com",
+		// "KEYCLOAK_REALM": "volkstech",
+		// "KEYCLOAK_ADMIN_CLIENT_ID": "volkstech-admin-dashboard",
+		// "KEYCLOAK_APP_CLIENT_ID": "kumpun-app"
+	},
 	/**
-	 * Static Assets
-	 * https://developers.cloudflare.com/workers/static-assets/binding/
+	 * D1 Database Bindings
+	 * https://developers.cloudflare.com/d1/
+	 * 
+	 * Note: Replace 'YOUR_D1_DATABASE_ID' with actual database IDs after creation:
+	 * - Staging: wrangler d1 create volkstech-staging
+	 * - Production: wrangler d1 create volkstech
 	 */
-	// "assets": {  "directory": "./public/",  "binding": "ASSETS" }
+	"d1_databases": [
+		{
+			"binding": "DB",
+			"database_name": "volkstech-staging",
+			"database_id": "1104f882-d1fa-4ebc-95f8-2c93e6ae8378"
+		}
+	],
 	/**
-	 * Service Bindings (communicate between multiple Workers)
-	 * https://developers.cloudflare.com/workers/wrangler/configuration/#service-bindings
+	 * KV Namespace for Caching (Optional but recommended)
+	 * https://developers.cloudflare.com/kv/
+	 * 
+	 * KV caching reduces D1 database queries by caching expensive stats.
+	 * Free tier: 100,000 reads/day, 1,000 writes/day
+	 * 
+	 * To enable caching:
+	 * 1. Create namespace: wrangler kv namespace create CACHE
+	 * 2. Copy the ID from the output
+	 * 3. Uncomment the block below and paste the ID
+	 * 4. To disable temporarily: set CACHE_ENABLED to "false" in vars
+	 * 
+	 * Cached endpoints:
+	 * - GET /api/dashboard/stats (5 min TTL)
+	 * - GET /api/dashboard/stats/database (15 min TTL)
 	 */
-	// "services": [  {   "binding": "MY_SERVICE",   "service": "my-service"  } ]
+	// "kv_namespaces": [
+	// 	{
+	// 		"binding": "CACHE",
+	// 		"id": "YOUR_KV_NAMESPACE_ID"
+	// 	}
+	// ],
+	/**
+	 * Production Environment Override
+	 * https://developers.cloudflare.com/workers/wrangler/configuration/#environments
+	 */
+	"env": {
+		"production": {
+			"name": "kumpun-api-production",
+			"vars": {
+				"ENVIRONMENT": "production"
+			},
+			"routes": [
+				{
+					"pattern": "kumpun-api.volkstech.org",
+					"custom_domain": true
+				}
+			],
+			"d1_databases": [
+				{
+					"binding": "DB",
+					"database_name": "volkstech",
+					"database_id": "ff724a95-7167-4eb4-947f-8e9b3c46cc88"
+				}
+			],
+			"kv_namespaces": [
+				{
+					"binding": "CACHE",
+					"id": "308de1a756c74da28d4f8f35f1cc07f6"
+				}
+			]
+		}
+	},
+	"kv_namespaces": [
+		{
+			"binding": "CACHE",
+			"id": "b0e99b35ac234701a0785e6a1d8d5dea",
+			"preview_id": "b0e99b35ac234701a0785e6a1d8d5dea"
+		}
+	]
 }

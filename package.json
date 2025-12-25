@@ -3,9 +3,14 @@
 	"version": "0.0.0",
 	"private": true,
 	"scripts": {
-		"deploy": "wrangler deploy",
 		"dev": "wrangler dev",
-		"start": "wrangler dev",
+		"dev:remote": "wrangler dev --remote",
+		"deploy": "wrangler deploy",
+		"deploy:staging": "wrangler deploy",
+		"deploy:prod": "wrangler deploy --env production",
+		"deploy:all": "wrangler deploy && wrangler deploy --env production",
+		"logs": "wrangler tail",
+		"logs:prod": "wrangler tail --env production",
 		"test": "vitest",
 		"cf-typegen": "wrangler types"
 	},

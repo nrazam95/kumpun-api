@@ -12,6 +12,15 @@ import {
     deactivateFcmTokenByToken,
     getFcmTokenStats,
 } from '../repositories/fcmTokenRepository';
+import {
+    handleSocialAuth,
+    handleRegisterEmail,
+    handleVerifyEmail,
+    handleVerifyPushApproval,
+    handleAuthStatus
+} from './userAuth';
+import { handleUserDeviceRoutes } from './userDevice';
+import { handleUserAccountRoutes } from './userAccount';
 
 // Route handler for user-facing API endpoints
 export async function handleUserRoutes(
@@ -27,6 +36,31 @@ export async function handleUserRoutes(
         return handleRegisterFcmToken(request, env);
     }
 
+    // POST /api/user/auth/social - Social login/registration
+    if (path === '/auth/social' && request.method === 'POST') {
+        return handleSocialAuth(request, env);
+    }
+
+    // GET /api/user/auth/status - Check available methods
+    if (path === '/auth/status' && request.method === 'GET') {
+        return handleAuthStatus(request, env);
+    }
+
+    // POST /api/user/auth/email/register - Send email code
+    if (path === '/auth/email/register' && request.method === 'POST') {
+        return handleRegisterEmail(request, env);
+    }
+
+    // POST /api/user/auth/email/verify - Verify email code
+    if (path === '/auth/email/verify' && request.method === 'POST') {
+        return handleVerifyEmail(request, env);
+    }
+
+    // POST /api/user/auth/approval/verify - Verify push approval status and get token
+    if (path === '/auth/approval/verify' && request.method === 'POST') {
+        return handleVerifyPushApproval(request, env);
+    }
+
     // DELETE /api/user/fcm-token - Unregister FCM token
     if (path === '/fcm-token' && request.method === 'DELETE') {
         return handleUnregisterFcmToken(request, env);
@@ -40,6 +74,16 @@ export async function handleUserRoutes(
     // GET /api/user/fcm-token/status - Check if token is registered (lightweight)
     if (path === '/fcm-token/status' && request.method === 'GET') {
         return handleCheckFcmTokenStatus(request, env);
+    }
+
+    // Device Trust & Approvals
+    if (path.startsWith('/device/') || path.startsWith('/approval/')) {
+        return handleUserDeviceRoutes(request, env, path);
+    }
+
+    // Account Management (Deletion, etc)
+    if (path.startsWith('/account/')) {
+        return handleUserAccountRoutes(request, env, path);
     }
 
     return notFoundResponse('Endpoint');

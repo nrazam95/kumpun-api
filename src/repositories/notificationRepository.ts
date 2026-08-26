@@ -1,4 +1,5 @@
-import { Env, Notification, CreateNotificationRequest } from '../types/env';
+import { Env, Notification } from '../types/env';
+import { CreateNotificationRequest } from '../types/notification';
 import { getFcmTokensByIds, getActiveFcmTokens, markTokensAsInactive } from './fcmTokenRepository';
 import { sendFcmNotification, sendBatchFcmNotifications } from '../services/fcm';
 

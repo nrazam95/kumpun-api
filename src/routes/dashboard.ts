@@ -1,4 +1,5 @@
-import { Env, CreateNotificationRequest } from '../types/env';
+import { Env } from '../types/env';
+import { CreateNotificationRequest } from '../types/notification';
 import {
     authenticateAdmin,
     generateLegacyToken,

@@ -25,6 +25,7 @@ import {
     getNotificationStats,
     deleteOldNotifications,
     getNotificationSizeStats,
+    sendNotificationToUser,
 } from '../repositories/notificationRepository';
 import {
     getActiveFcmTokens,
@@ -40,6 +41,14 @@ import {
     getAdminUserStats,
     isEmailTaken,
 } from '../repositories/adminUserRepository';
+import {
+    getUsers,
+    getUserById,
+    updateUser,
+    getFcmTokensByUserId,
+} from '../repositories/userRepository';
+import { sendEmail } from '../services/email';
+import { sendSMS } from '../services/phone';
 import { CacheService, CacheKeys, CacheTTL } from '../services/cache';
 
 // Route handler for admin dashboard API endpoints
@@ -137,6 +146,43 @@ export async function handleDashboardRoutes(
     // Admin info (current user)
     if (path === '/me' && request.method === 'GET') {
         return handleGetCurrentAdmin(admin);
+    }
+
+    // ========================================
+    // Regular User Management Routes
+    // ========================================
+
+    // List users
+    if (path === '/users' && request.method === 'GET') {
+        return handleGetUsers(request, env);
+    }
+
+    // Get specific user
+    if (path.startsWith('/users/') && request.method === 'GET') {
+        const id = path.split('/')[2];
+        return handleGetUser(id, env);
+    }
+
+    // Update user
+    if (path.startsWith('/users/') && request.method === 'PUT') {
+        const id = path.split('/')[2];
+        return handleUpdateUser(id, request, env);
+    }
+
+    // Send Email to user (or arbitrary email)
+    if (path === '/email/send' && request.method === 'POST') {
+        return handleSendEmail(request, env);
+    }
+
+    // Send SMS to user (or arbitrary phone)
+    if (path === '/phone/send' && request.method === 'POST') {
+        return handleSendPhone(request, env);
+    }
+
+    // Send push notification to a specific user
+    if (path.startsWith('/users/') && path.endsWith('/notify') && request.method === 'POST') {
+        const id = path.split('/')[2];
+        return handleSendUserNotification(id, request, env, admin.sub);
     }
 
     // ========================================
@@ -811,5 +857,220 @@ async function handleDeactivateAdminUser(id: string, env: Env): Promise<Response
     } catch (error) {
         console.error('Error deactivating admin user:', error);
         return errorResponse('Failed to deactivate admin user', 500);
+    }
+}
+
+// ========================================
+// Regular User Management Handlers
+// ========================================
+
+// Get all users
+async function handleGetUsers(request: Request, env: Env): Promise<Response> {
+    try {
+        const url = new URL(request.url);
+        const page = parseInt(url.searchParams.get('page') || '1', 10);
+        const limit = parseInt(url.searchParams.get('limit') || '20', 10);
+        const search = url.searchParams.get('search') || undefined;
+
+        const offset = (page - 1) * limit;
+
+        const result = await getUsers(env.DB, {
+            limit,
+            offset,
+            search,
+        });
+
+        return successResponse({
+            users: result.users,
+            pagination: {
+                page,
+                limit,
+                total: result.total,
+                totalPages: Math.ceil(result.total / limit),
+            },
+        });
+    } catch (error) {
+        console.error('Error fetching users:', error);
+        return errorResponse('Failed to fetch users', 500);
+    }
+}
+
+// Get single user
+async function handleGetUser(id: string, env: Env): Promise<Response> {
+    try {
+        const user = await getUserById(env.DB, id);
+
+        if (!user) {
+            return notFoundResponse('User');
+        }
+
+        // Also get their FCM tokens
+        const tokens = await getFcmTokensByUserId(env.DB, user.id);
+
+        return successResponse({
+            ...user,
+            fcm_tokens: tokens, // Helpful for sending specific notifications
+        });
+    } catch (error) {
+        console.error('Error fetching user:', error);
+        return errorResponse('Failed to fetch user', 500);
+    }
+}
+
+// Update user
+async function handleUpdateUser(id: string, request: Request, env: Env): Promise<Response> {
+    try {
+        const body = await request.json() as {
+            name?: string;
+            is_active?: boolean;
+            is_verified?: boolean;
+        };
+
+        const existingUser = await getUserById(env.DB, id);
+        if (!existingUser) {
+            return notFoundResponse('User');
+        }
+
+        const user = await updateUser(env.DB, id, body);
+
+        if (!user) {
+            return errorResponse('Failed to update user', 500);
+        }
+
+        return successResponse(user, 'User updated successfully');
+    } catch (error) {
+        console.error('Error updating user:', error);
+        return errorResponse('Failed to update user', 500);
+    }
+}
+
+// Send Email
+async function handleSendEmail(request: Request, env: Env): Promise<Response> {
+    try {
+        if (env.ENABLE_EMAIL_SENDING === 'false') {
+            return errorResponse('Email sending is currently disabled in system settings.', 403);
+        }
+
+        const body = await request.json() as {
+            userId?: string;
+            to?: string;
+            subject: string;
+            html: string;
+        };
+
+        let emailTo = body.to;
+
+        // If userId provided, look up email
+        if (body.userId) {
+            const user = await getUserById(env.DB, body.userId);
+            if (!user) {
+                return notFoundResponse('User for email lookup');
+            }
+            if (!user.email) {
+                return errorResponse('User does not have an email address');
+            }
+            emailTo = user.email;
+        }
+
+        if (!emailTo) {
+            return errorResponse('Recipient email (to) or userId is required');
+        }
+
+        if (!body.subject || !body.html) {
+            return errorResponse('subject and html content are required');
+        }
+
+        const result = await sendEmail({
+            to: emailTo,
+            subject: body.subject,
+            html: body.html,
+        }, env);
+
+        if (!result.success) {
+            return errorResponse(result.error || 'Failed to send email', 500);
+        }
+
+        return successResponse({ success: true, provider: result.provider }, 'Email sent successfully');
+    } catch (error) {
+        console.error('Error sending email:', error);
+        return errorResponse('Failed to send email', 500);
+    }
+}
+
+// Send Phone/SMS
+async function handleSendPhone(request: Request, env: Env): Promise<Response> {
+    try {
+        if (env.ENABLE_PHONE_SENDING === 'false') {
+            return errorResponse('Phone sending is currently disabled in system settings.', 403);
+        }
+
+        const body = await request.json() as {
+            userId?: string;
+            to?: string;
+            message: string;
+        };
+
+        let phoneTo = body.to;
+
+        // Future: Lookup phone from user profile if available
+        // if (body.userId) { ... }
+
+        if (!phoneTo) {
+            return errorResponse('Recipient phone number (to) is required');
+        }
+
+        if (!body.message) {
+            return errorResponse('message content is required');
+        }
+
+        const result = await sendSMS({
+            to: phoneTo,
+            message: body.message,
+        }, env);
+
+        if (!result.success) {
+            return errorResponse(result.error || 'Failed to send SMS', 500);
+        }
+
+        return successResponse({ success: true, provider: result.provider }, 'SMS sent successfully');
+    } catch (error) {
+        console.error('Error sending SMS:', error);
+        return errorResponse('Failed to send SMS', 500);
+    }
+}
+
+// Send direct notification to a user
+async function handleSendUserNotification(
+    id: string,
+    request: Request,
+    env: Env,
+    adminId: string
+): Promise<Response> {
+    try {
+        const body = await request.json() as {
+            title: string;
+            body: string;
+            image_url?: string;
+            data?: any;
+        };
+
+        if (!body.title || !body.body) {
+            return errorResponse('title and body are required');
+        }
+
+        const result = await sendNotificationToUser(env.DB, env, adminId, id, {
+            title: body.title,
+            body: body.body,
+            image_url: body.image_url,
+            custom_data: body.data,
+        });
+
+        return successResponse(result, 'Notification sent to user');
+    } catch (error) {
+        console.error('Error sending user notification:', error);
+        return errorResponse(
+            error instanceof Error ? error.message : 'Failed to send notification to user',
+            500
+        );
     }
 }

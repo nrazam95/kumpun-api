@@ -434,3 +434,45 @@ export async function getNotificationSizeStats(
         totalRecipients: result?.recipient_count || 0,
     };
 }
+
+/**
+ * Send a notification directly to a user's devices
+ * This creates a notification record and sends it immediately
+ */
+export async function sendNotificationToUser(
+    db: D1Database,
+    env: Env,
+    adminId: string,
+    userId: string,
+    data: { title: string; body: string; image_url?: string; custom_data?: any }
+): Promise<{ success: boolean; successCount: number; failureCount: number; notificationId: string }> {
+    // 1. Get tokens for user
+    const tokens = await db
+        .prepare('SELECT id, fcm_token FROM kumpun_user_devices WHERE user_id = ?')
+        .bind(userId)
+        .all<{ id: string; fcm_token: string }>();
+
+    if (tokens.results.length === 0) {
+        throw new Error('User has no registered devices');
+    }
+
+    const tokenIds = tokens.results.map(t => t.id);
+
+    // 2. Create notification record
+    const notification = await createNotification(db, {
+        title: data.title,
+        body: data.body,
+        image_url: data.image_url,
+        data: data.custom_data,
+        target_type: tokenIds.length === 1 ? 'single' : 'multiple',
+        fcm_token_ids: tokenIds
+    }, adminId);
+
+    // 3. Send it
+    const result = await sendNotification(db, env, notification.id);
+
+    return {
+        ...result,
+        notificationId: notification.id
+    };
+}
